@@ -165,4 +165,42 @@ Check(PriceMessage() == "В Mastercraft нет цен на эти материа
 prices.SetSource("auctionator")
 Check(PriceMessage() == "В Auctionator нет цен на эти материалы.", "Russian guidance follows the selected provider")
 
+local tip = { lines = {}, hooks = {} }
+local postCall
+function tip:GetOwner() return self.owner end
+function tip:SetOwner(owner) self.owner = owner end
+function tip:HookScript(name, callback) self.hooks[name] = callback end
+function tip:AddLine(left) self.lines[#self.lines + 1] = {left} end
+function tip:AddDoubleLine(left, right) self.lines[#self.lines + 1] = {left, right} end
+function tip:RefreshData()
+    self.lines = {}
+    self.hooks.OnTooltipCleared(self)
+    postCall(self)
+end
+function tip:SetBagItem() self:RefreshData() end
+env.GameTooltip = tip
+env.Enum = {TooltipDataType = {Item = 0}}
+env.TooltipDataProcessor = {AddTooltipPostCall = function(_, callback) postCall = callback end}
+env.C_CurrencyInfo = {GetCoinTextureString = function() error("currency formatting not available") end}
+ns.Learn.GetObserved = function() end
+prices.SetSource("mastercraft")
+data.prices["eu-pvp-Alliance"].items[11139] = {p = 10000}
+LoadModule("ExternalTooltips")
+ns.ExternalTooltips.Init({externalItemTooltips = false})
+local owner, gear = {}, {quality = 3, kind = "A", ilvl = 38, link = "item:276898", bag = 0, slot = 1}
+ns.ExternalTooltips.SetOwnedBagItem(owner, gear, "ANCHOR_RIGHT", true)
+local function CurrencyLine()
+    for _, line in ipairs(tip.lines) do
+        if line[2] == "9500 c" then return line[1] end
+    end
+end
+Check(CurrencyLine() == "Оценка распыления после комиссии 5%", "a priced queue tooltip uses the fallback money text")
+local lineCount = #tip.lines
+postCall(tip)
+Check(#tip.lines == lineCount, "multiple item callbacks do not duplicate the owned tooltip")
+tip:RefreshData()
+Check(#tip.lines == lineCount and CurrencyLine(), "a rebuilt item tooltip restores the expected material value")
+ns.ExternalTooltips.SetOwnedBagItem(owner, gear, "ANCHOR_RIGHT", false)
+Check(#tip.lines == 0, "disabling the preview keeps the standard item tooltip")
+
 return assertions

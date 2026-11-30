@@ -1157,6 +1157,38 @@ local function QueueDraggedItem()
     RefreshUI()
 end
 
+function ns.InstallBagQueueClick()
+    local function FindItem(bag, slot)
+        if activeMode.key ~= "disenchant" or not tContains(BAGS_TO_SCAN, bag) then return end
+        local info = C_Container and C_Container.GetContainerItemInfo and C_Container.GetContainerItemInfo(bag, slot)
+        if not info or IsSecretValue(info.isLocked) or info.isLocked then return end
+        local link = GetBagItemLinkSafe(bag, slot, info)
+        if not link then return end
+        for _, item in ipairs(items) do
+            if item.bag == bag and item.slot == slot and item.link == link
+                and item.key == ComputeItemKey(bag, slot, link) then
+                return item
+            end
+        end
+    end
+
+    local function Enqueue(item)
+        if item.excluded then
+            Print(L["EXCLUDED_ITEM"])
+        elseif item.disenchantBlocked then
+            Print(L["CANNOT_DISENCHANT_ITEM"])
+        else
+            SetItemSelected(item, true)
+        end
+    end
+    ns.Style.InstallBagQueueClick(mainContent, compactFrame, FindItem, Enqueue)
+end
+
+function ns.SetPreviewTooltip(owner, item, anchor)
+    local preview = activeMode.key == "disenchant" and db.showExpected ~= false and not item.disenchantBlocked
+    ns.ExternalTooltips.SetOwnedBagItem(owner, item, anchor, preview)
+end
+
 local function CreateListRow(parent)
     local row = CreateFrame("Button", nil, parent)
     row:SetHeight(ROW_HEIGHT)
@@ -1261,8 +1293,7 @@ local function CreateListRow(parent)
         if not self.item then
             return
         end
-        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:SetBagItem(self.item.bag, self.item.slot)
+        ns.SetPreviewTooltip(self, self.item, "ANCHOR_RIGHT")
         if self.item.excluded then
             GameTooltip:AddLine(L["EXCLUDED_ITEM"], 0.8, 0.8, 0.8, true)
         end
@@ -1276,9 +1307,6 @@ local function CreateListRow(parent)
             and ns.Prices and ns.Prices.FormatGold then
             GameTooltip:AddLine(string.format(L["VALUE_TOOLTIP"],
                 ns.Prices.FormatGold(self.item.priceCopper), self.item.priceSource), 1, 0.82, 0)
-        end
-        if ns.Prediction and activeMode and activeMode.key == "disenchant" and db and db.showExpected ~= false then
-            ns.Prediction.AppendToTooltip(GameTooltip, self.item)
         end
         GameTooltip:Show()
     end)
@@ -1309,11 +1337,7 @@ local function CreateQueueRow(parent)
         local item = self.item
         if not item then return end
 
-        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:SetBagItem(item.bag, item.slot)
-        if ns.Prediction and activeMode.key == "disenchant" and db.showExpected ~= false then
-            ns.Prediction.AppendToTooltip(GameTooltip, item)
-        end
+        ns.SetPreviewTooltip(self, item, "ANCHOR_RIGHT")
         GameTooltip:Show()
     end
     row:SetScript("OnEnter", row.ShowItemTooltip)
@@ -2031,6 +2055,7 @@ RefreshUI = function()
     UpdateStatusText()
     UpdateQueueButton()
     UpdateCompactFrame()
+    if ns.Style.RefreshBagQueueClick then ns.Style.RefreshBagQueueClick() end
 end
 
 RefreshList = function()
@@ -3183,11 +3208,7 @@ local function CreateCompactFrame()
         if not item then
             return
         end
-        GameTooltip:SetOwner(self, "ANCHOR_TOP")
-        GameTooltip:SetBagItem(item.bag, item.slot)
-        if ns.Prediction and activeMode and activeMode.key == "disenchant" and db and db.showExpected ~= false then
-            ns.Prediction.AppendToTooltip(GameTooltip, item)
-        end
+        ns.SetPreviewTooltip(self, item, "ANCHOR_TOP")
         GameTooltip:AddLine(" ")
         GameTooltip:AddLine(L[activeMode.blacklistHintKey or "COMPACT_BLACKLIST_HINT"] or L["COMPACT_BLACKLIST_HINT"], 0.6, 0.8, 1)
         GameTooltip:Show()
@@ -3862,7 +3883,7 @@ local function RunSelfCheck(forceWindow)
     elseif GetAddOnMetadata then
         meta = GetAddOnMetadata(ADDON_NAME, "Version")
     end
-    local header = L["CHECK_HEADER"]:format(meta or "1.5.0")
+    local header = L["CHECK_HEADER"]:format(meta or "1.5.1")
     lines[#lines + 1] = header
     Print(header)
 
@@ -4171,6 +4192,7 @@ addon:SetScript("OnEvent", function(_, event, ...)
         })
         CreateMinimapButton()
         CreateCompactFrame()
+        ns.InstallBagQueueClick()
         CreateSettingsFrame()
         ns.RegisterEscapeHandling()
         windowAppearance:Bind(settingsFrame, {

@@ -153,3 +153,88 @@ function Style.RegisterBagLaunchers(open)
     end
     AttachEllesmereBagButton(bags, open)
 end
+
+local function BagSlot(button)
+    if button and (not issecretvalue or not issecretvalue(button)) and button.GetBagID and button.GetID then
+        local bag, slot = button:GetBagID(), button:GetID()
+        if (not issecretvalue or not (issecretvalue(bag) or issecretvalue(slot)))
+            and type(bag) == "number" and type(slot) == "number" then
+            return bag, slot
+        end
+    end
+end
+
+function Style.InstallBagQueueClick(main, compact, findItem, enqueue)
+    local overlay, supported, source, item
+    local function Hide()
+        if overlay then overlay:Hide() end
+        source, item = nil, nil
+    end
+    local function CanIntercept()
+        if not (main:IsVisible() or compact:IsVisible()) or InCombatLockdown()
+            or IsModifierKeyDown() or SpellIsTargeting() then return false end
+        local cursor = GetCursorInfo()
+        return (not issecretvalue or not issecretvalue(cursor)) and cursor == nil
+    end
+    local function Target(button)
+        if not CanIntercept() then Hide(); return end
+        local bag, slot = BagSlot(button)
+        local target = bag and findItem(bag, slot)
+        if not target then Hide(); return end
+        if not overlay then
+            overlay = CreateFrame("Button", nil, UIParent)
+            overlay:Hide()
+            supported = overlay.SetPassThroughButtons and overlay.SetMouseClickEnabled and overlay.SetMouseMotionEnabled
+                and pcall(overlay.SetPassThroughButtons, overlay, "LeftButton", "MiddleButton", "Button4", "Button5")
+            if not supported then return end
+            overlay:RegisterForClicks("RightButtonUp")
+            overlay:SetMouseClickEnabled(true)
+            overlay:SetMouseMotionEnabled(false)
+            overlay:SetScript("OnClick", function()
+                if not source or not CanIntercept() then return end
+                local currentBag, currentSlot = BagSlot(source)
+                local current = currentBag and findItem(currentBag, currentSlot)
+                if current and current.key == item.key and current.link == item.link then enqueue(current) end
+            end)
+        end
+        if not supported then return end
+        if source ~= button then
+            overlay:SetParent(button)
+            overlay:ClearAllPoints()
+            overlay:SetAllPoints(button)
+            overlay:SetFrameStrata(button:GetFrameStrata())
+            overlay:SetFrameLevel(button:GetFrameLevel() + 1)
+        end
+        source, item = button, target
+        overlay:Show()
+    end
+    local function Refresh()
+        if not CanIntercept() then Hide(); return end
+        local foci = GetMouseFoci and GetMouseFoci()
+        Target(foci and foci[1])
+    end
+
+    if EventRegistry and EventRegistry.RegisterCallback then
+        EventRegistry:RegisterCallback("ContainerFrameItemButton.EnterButton", function(_, button) Target(button) end, Style)
+        EventRegistry:RegisterCallback("ContainerFrameItemButton.ExitButton", function(_, button)
+            if source == button then Hide() end
+        end, Style)
+    end
+    if GameTooltip and GameTooltip.SetBagItem and GameTooltip.GetOwner then
+        hooksecurefunc(GameTooltip, "SetBagItem", function(tooltip)
+            local owner = tooltip:GetOwner()
+            if owner and (not issecretvalue or not issecretvalue(owner)) and owner.GetBagID then Target(owner) end
+        end)
+    end
+    local watcher = CreateFrame("Frame")
+    for _, event in ipairs({ "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "MODIFIER_STATE_CHANGED",
+        "CURSOR_CHANGED", "BAG_UPDATE_DELAYED" }) do
+        watcher:RegisterEvent(event)
+    end
+    watcher:SetScript("OnEvent", Refresh)
+    main:HookScript("OnShow", Refresh)
+    main:HookScript("OnHide", Hide)
+    compact:HookScript("OnShow", Refresh)
+    compact:HookScript("OnHide", Hide)
+    Style.RefreshBagQueueClick = Refresh
+end

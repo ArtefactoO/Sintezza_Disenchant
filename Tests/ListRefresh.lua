@@ -156,6 +156,13 @@ local function environment()
             IsDisenchantPick = function(item, advice) return advice and advice.pick or item.pick, advice == nil end,
         },
     }
+    env.ns.ExternalTooltips = { SetOwnedBagItem = function(owner, item, anchor, preview)
+        env.GameTooltip:SetOwner(owner, anchor)
+        env.GameTooltip:SetBagItem(item.bag, item.slot)
+        if preview and env.ns.Prediction.AppendToTooltip then
+            env.ns.Prediction.AppendToTooltip(env.GameTooltip, item)
+        end
+    end }
     env.ScanBags = function() env.scans = env.scans + 1 end
     env.BuildQueue = function()
         env.queue = {}

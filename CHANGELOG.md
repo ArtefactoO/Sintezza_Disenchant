@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.1
+
+- Right-click eligible gear in your bags to add it while the disenchant queue or compact bar is open.
+- Keep material value visible in the addon's item tooltips when the game refreshes them.
+
 ## 1.5.0
 
 - Drag gear straight from your bags onto the item list, queue, or compact bar to select it for disenchanting.

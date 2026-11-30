@@ -5,6 +5,7 @@ local External = {}
 ns.ExternalTooltips = External
 local saved, installed
 local marked = setmetatable({}, {__mode="k"})
+local ownedItems = setmetatable({}, {__mode="k"})
 
 local function Secret(value)
     return issecretvalue and issecretvalue(value) or false
@@ -20,9 +21,17 @@ local function HelperOwned(tooltip)
     return true -- malformed/cyclic ownership: do not touch it
 end
 local function Append(tooltip)
-    if not saved or saved.externalItemTooltips~=true then return end
     if tooltip~=GameTooltip and tooltip~=ItemRefTooltip then return end
     if tooltip.IsForbidden and tooltip:IsForbidden() then return end
+    local owner=tooltip.GetOwner and tooltip:GetOwner()
+    local owned=owner and ownedItems[owner]
+    if owned~=nil then
+        if owned and marked[tooltip]~=owned and ns.Prediction.AppendToTooltip(tooltip,owned) then
+            marked[tooltip]=owned
+        end
+        return
+    end
+    if not saved or saved.externalItemTooltips~=true then return end
     if InCombatLockdown and InCombatLockdown() then return end
     if HelperOwned(tooltip) or not tooltip.GetItem then return end
     local _,link=tooltip:GetItem()
@@ -55,6 +64,15 @@ function External.OnItem(tooltip)
     -- Protected/uncached tooltip data should never interrupt Blizzard's UI.
     pcall(Append,tooltip)
 end
+
+function External.SetOwnedBagItem(owner, item, anchor, preview)
+    ownedItems[owner] = preview and item or false
+    GameTooltip:SetOwner(owner, anchor)
+    marked[GameTooltip] = nil
+    GameTooltip:SetBagItem(item.bag, item.slot)
+    External.OnItem(GameTooltip)
+end
+
 function External.Init(db)
     saved=db
     if installed then return end

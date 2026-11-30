@@ -228,10 +228,13 @@ end
 -- ---------------------------------------------------------------------------
 local function Money(copper)
     copper = math.floor((copper or 0) + 0.5)
-    if C_CurrencyInfo and C_CurrencyInfo.GetCoinTextureString then
-        return C_CurrencyInfo.GetCoinTextureString(copper)
+    local format = (C_CurrencyInfo and C_CurrencyInfo.GetCoinTextureString) or GetCoinTextureString
+    if format then
+        local ok, text = pcall(format, copper)
+        if ok and not (issecretvalue and issecretvalue(text)) and type(text) == "string" and text ~= "" then
+            return text
+        end
     end
-    if GetCoinTextureString then return GetCoinTextureString(copper) end
     return tostring(copper) .. " c"
 end
 

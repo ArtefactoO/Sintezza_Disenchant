@@ -10,6 +10,7 @@ Queue gear for disenchanting, inspect possible materials and their value, and tr
 
 - Open the queue from the Enchanting profession window, the minimap, or `/sde`. In bags, use the shard icon at the bottom left in the Blizzard backpack, combined bags, and Baganator, or beside search in EllesmereUI Bags. Select gear and process the queue one item at a time.
 - Drag a piece of gear from your bags onto the item list, queue, or compact bar to add it. Press **Disenchant** when you are ready to process it.
+- Right-click eligible gear in your bags while the queue or compact bar is open to add it. Hover a queue row to inspect the estimated material value.
 - Each queued item shows the same material icons, chances, and quantities as the item list when material previews are enabled.
 - Switch to **Compact** for a small bar showing the current item, its material preview, and the next item. Use **Full** to return to the complete list.
 - The item list and queue fit their visible rows to the window size. Use the mouse wheel or scrollbar to reach the remaining items; selections stay active when their rows are offscreen.
