@@ -264,8 +264,16 @@ check(#env.timers == 1, "resize events for both lists share one deferred refresh
 env:Flush()
 check(env.estimates == estimates and env.scans == scans, "coalesced geometry changes do not refresh unchanged item data")
 estimates, scans, created = env.estimates, env.scans, env.created
-for size = 460, 960, 10 do env:Resize(860, size); env:Flush() end
-check(env.estimates - estimates <= 14 and env.scans == scans, "continuous height resizing estimates only newly exposed rows")
+local newRows = 0
+local listVisible, queueVisible = visibleRows(env.listRows), visibleRows(env.queueRows)
+for size = 460, 960, 10 do
+    env:Resize(860, size)
+    env:Flush()
+    local nextList, nextQueue = visibleRows(env.listRows), visibleRows(env.queueRows)
+    newRows = newRows + math.max(0, nextList - listVisible) + math.max(0, nextQueue - queueVisible)
+    listVisible, queueVisible = nextList, nextQueue
+end
+check(env.estimates - estimates <= newRows and env.scans == scans, "continuous height resizing estimates only newly exposed rows")
 check(env.created == created and #env.timers == 0, "continuous height resizing reuses both row pools without a timer loop")
 check(visibleRows(env.listRows) > 0 and visibleRows(env.queueRows) > 0, "both lists recover from the minimum to maximum window height")
 
@@ -411,6 +419,16 @@ check(queueRow.mouseMotion and not queueRow.mouse, "queue rows receive hover wit
 check(queueRow.label.text == "1. |cff1eff00Item 1|r", "the first queued item uses its quality color")
 check(hover.queueRows[2].label.text == "2. |cff0070ddItem 2|r", "subsequent names use their own quality colors")
 check(hover.queueRows[3].label.text == "3. Item 3", "an item without known quality keeps its readable name")
+check(queueRow.preview and queueRow.preview:IsVisible() and queueRow.preview.text == hover.listRows[1].preview.text
+    and queueRow.preview.text == "Materials 1", "the queue displays the same material preview as the item list")
+check(hover.estimates == math.max(visibleRows(hover.listRows), visibleRows(hover.queueRows)),
+    "one refresh estimates a visible item only once across both lists")
+local _, materialY, materialHeight = relativeGeometry(queueRow.preview, queueRow)
+local _, queueTitleY, queueTitleHeight = relativeGeometry(queueRow.label, queueRow)
+local _, removeY, removeHeight = relativeGeometry(queueRow.removeButton, queueRow)
+check(materialY >= 0 and materialHeight >= 18 and materialY + materialHeight <= math.min(queueTitleY, removeY)
+    and queueTitleY + queueTitleHeight <= queueRow:GetHeight() and removeY + removeHeight <= queueRow:GetHeight(),
+    "preview icons fit beneath the item name and Remove button inside the row")
 queueRow:Run("OnEnter")
 check(tooltip:IsOwned(queueRow) and tooltip.shown and tooltip.bag == 0 and tooltip.slot == 1 and tooltip.previewItem == queueRow.item,
     "hover opens the current bag item and its material preview")
@@ -418,6 +436,7 @@ hover.queueScrollFrame.bar:Run("OnValueChanged", 1)
 hover:Flush()
 check(tooltip:IsOwned(queueRow) and tooltip.slot == 2 and tooltip.previewItem == queueRow.item,
     "scrolling a hovered queue row replaces the tooltip with the new item")
+check(queueRow.preview.text == "Materials 2", "scrolling replaces the preview on a recycled row")
 queueRow:Run("OnLeave")
 check(not tooltip.shown, "leaving a queue row closes its tooltip")
 hover.db.showExpected = false
@@ -430,5 +449,39 @@ tooltip:SetOwner(hover.listRows[1])
 tooltip:Show()
 queueRow:Run("OnLeave")
 check(tooltip:IsOwned(hover.listRows[1]) and tooltip.shown, "leaving a queue row preserves another frame's tooltip")
+hover.combat = false
+estimates = hover.estimates
+hover.RefreshUI()
+hover:Flush()
+check(queueRow:GetHeight() == 24 and not queueRow.preview:IsShown() and queueRow.preview.text == ""
+    and hover.estimates == estimates, "disabling previews restores short queue rows without estimates")
+hover.db.showExpected = true
+hover.RefreshUI()
+hover:Flush()
+check(queueRow.preview:IsVisible() and queueRow.preview.text == "Materials 2", "re-enabling previews repaints the current item")
+hover.activeMode.key = "milling"
+hover.RefreshUI()
+hover:Flush()
+check(queueRow:GetHeight() == 24 and not queueRow.preview:IsShown() and queueRow.preview.text == "",
+    "other processing modes keep the short queue")
+
+local pricing = environment()
+pricing:Fill(2)
+local adviceReads = 0
+pricing.ns.Mastercraft = {ReadAdvice = function()
+    adviceReads = adviceReads + 1
+    return {["1"] = {pick = false}, ["2"] = {pick = true}}
+end}
+pricing.ns.Prediction.IsDisenchantPick = function(item, advice)
+    if advice then return advice.pick, false end
+    return item.pick, true
+end
+pricing.mainContent.selectAllButton:Run("OnClick")
+check(adviceReads == 1 and pricing.selected["2"] == "auto",
+    "automatic source preserves Mastercraft recommendations for old profiles")
+pricing.db.priceSource = "auctionator"
+pricing.mainContent.selectAllButton:Run("OnClick")
+check(adviceReads == 1 and pricing.selected["1"] == "auto" and not pricing.selected["2"] and pricing.status == "Marked: 1",
+    "an explicit price source uses the local forecast for best picks")
 
 return assertions

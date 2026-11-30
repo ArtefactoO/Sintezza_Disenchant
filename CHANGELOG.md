@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.5.0
+
+- Drag gear straight from your bags onto the item list, queue, or compact bar to select it for disenchanting.
+- Show the item list's material preview beneath each item in the disenchant queue.
+- Use observed WoW Forever results from Everloot for covered item-level bands and correct the essence for uncommon Forever weapons at item levels 21–30.
+- Choose Auctionator, Mastercraft, TSM, or automatic market pricing in Queue protection.
+- Use the character's saved Mastercraft server when the client returns no realm name, and name the selected source when material prices are missing.
+
 ## 1.4.0
 
 - Show item tooltips on queue rows and color queued item names by quality.

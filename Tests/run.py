@@ -143,6 +143,11 @@ def main():
     result = lua.execute((ADDON / "Tests/QueuePolicy.lua").read_text(encoding="utf-8"))
     escape = lua.execute((ADDON / "Tests/Escape.lua").read_text(encoding="utf-8"))
     viewport = lua.execute((ADDON / "Tests/ListRefresh.lua").read_text(encoding="utf-8"))
+    lua.globals().AddonModules = lua.table_from({
+        name: (ADDON / f"{name}.lua").read_text(encoding="utf-8-sig")
+        for name in ("Locales", "PriceProviders", "Mastercraft", "ForeverDisenchantData", "EraReference", "Prediction")
+    })
+    prices_and_prediction = lua.execute((ADDON / "Tests/PricesAndPrediction.lua").read_text(encoding="utf-8"))
     assert 'ns.RegisterEscapeHandling()\n        windowAppearance:Bind(settingsFrame' in source
     assert 'addon:RegisterEvent("PLAYER_REGEN_DISABLED")' in source
     assert source.count('if ns.UpdateEscapeWindows then ns.UpdateEscapeWindows() end') == 3
@@ -151,6 +156,7 @@ def main():
     print(json.dumps(values, sort_keys=True))
     print(f"Escape handling: {escape} assertions passed")
     print(f"List refresh: {viewport} assertions passed")
+    print(f"Prices and prediction: {prices_and_prediction} assertions passed")
 
 
 if __name__ == "__main__":

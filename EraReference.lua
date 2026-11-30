@@ -1,10 +1,12 @@
--- Small, numeric pre-squish reference, checked 2026-10-27. Not Forever measurements.
+-- Classic Era fallback, checked 2026-10-27, with a Forever weapon essence correction.
 -- S1: https://www.wowhead.com/classic/guide/enchanting-leveling-1-300-wow-classic
 --     corroborates material families / item-level bands, NOT all chances/amounts.
 -- S2: https://warcraft.wiki.gg/wiki/Disenchanting_tables
 --     supplies the explicit armor/weapon chances and conditional quantities below.
 -- S3: https://github.com/ClassicWoWCommunity/forever-bugs/issues/351
 --     reports divergent Forever weapon results. Never claim Era = verified Forever.
+-- S4: https://www.curseforge.com/wow/addons/tradebook/files/9881054
+--     independently reports Greater Magic Essence for the same Forever weapon bands.
 -- Numbers only; no third-party addon code, prose, images or database dumps included.
 local _, ns = ...
 local Ref = { weight = 4 }
@@ -52,9 +54,30 @@ function Ref.Client()
     return nil -- no Era prior on Retail or unknown/progression clients
 end
 
+local function ForeverPrior(quality, kind, ilvl)
+    for _, band in ipairs(ns.ForeverDisenchantBands or {}) do
+        local bandKind, bandQuality, minLevel, maxLevel, samples, materials = unpack(band)
+        if kind == bandKind and quality == bandQuality and ilvl >= minLevel and ilvl <= maxLevel then
+            local mats = {}
+            for _, material in ipairs(materials) do
+                local id, occurrences, units, minQty, maxQty = unpack(material)
+                mats[#mats + 1] = {
+                    id = id, chance = occurrences / samples, avgQty = units / occurrences,
+                    minQty = minQty, maxQty = maxQty,
+                }
+            end
+            return { mats = mats, weight = samples, client = "forever", communitySamples = samples }
+        end
+    end
+end
+
 function Ref.Lookup(quality, kind, ilvl)
     local client = Ref.Client()
     if not client or (kind ~= "A" and kind ~= "W") or type(ilvl) ~= "number" then return nil end
+    if client == "forever" then
+        local observed = ForeverPrior(quality, kind, ilvl)
+        if observed then return observed end
+    end
     local mats = {}
     local function add(id, lo, hi, chance, avg)
         if id and chance > 0 then
@@ -68,8 +91,11 @@ function Ref.Lookup(quality, kind, ilvl)
             if quality == 2 then
                 if kind == "W" and ilvl < 6 then return nil end
                 local offset = kind == "A" and 10 or 13
+                local essence = row[6]
+                -- S3 and S4 agree on the essence in these two bands.
+                if client == "forever" and kind == "W" and ilvl >= 21 and ilvl <= 30 then essence = 10939 end
                 add(row[3],row[4],row[5],row[offset])
-                add(row[6],row[7],row[8],row[offset+1])
+                add(essence,row[7],row[8],row[offset+1])
                 add(row[9],1,1,row[offset+2])
             elseif quality == 3 then
                 add(row[3],1,1,row[4] and 99.5 or 100)

@@ -1,16 +1,11 @@
 -- Prediction.lua (1.8.0-dev)
--- Expected disenchant value of a bag item, computed from what YOUR disenchants
--- produced (Learning.lua) and the current material prices (PriceProviders.lua).
+-- Expected disenchant value from recorded local and community drops,
+-- a Classic Era fallback, and the selected market-price source.
 --
 --   expected value = sum over materials of  chance * average quantity * price
 --
--- where chance = (disenchants that dropped the material) / (all disenchants of
--- that kind of item). Nothing here is invented: with no recorded data for an
--- item level the answer is "no data yet", and a material without a price is
--- left out and reported - never counted as 0.
---
--- EraReference is a weak starting prior on Era/Forever only. Observations stay
--- separate in SavedVariables and progressively outweigh the provisional table.
+-- Chance is the share of disenchants that yielded the material. A material
+-- without a quote is omitted from the value and counted as missing.
 
 local _, ns = ...
 ns.L = ns.L or {}
@@ -159,7 +154,8 @@ function Pred.Estimate(item)
     local obs = Blend(ns.Learn.GetObserved(snap.quality, snap.kind, snap.ilvl),prior)
     if prior then
         result.priorWeight = prior.weight
-        result.foreverAssumption = prior.client == "forever"
+        result.communitySamples = prior.communitySamples
+        result.foreverAssumption = prior.client == "forever" and prior.communitySamples == nil
     end
     if not obs then return result end
 
@@ -274,6 +270,11 @@ function Pred.BuildLines(est)
 
     if not est then return lines end
     add(L["EV_HEADER"], nil, HEADER_COLOR)
+    if est.communitySamples then
+        add(L["EV_SOURCE_EVERLOOT"]:format(est.communitySamples), nil, { 0.6, 0.6, 0.6 })
+    elseif est.foreverAssumption then
+        add(L["EV_SOURCE_ERA"], nil, { 0.6, 0.6, 0.6 })
+    end
 
     if est.n == 0 and #est.mats == 0 then
         add(string.format(L["EV_NO_DATA"], est.ilvl or 0), nil, { 0.6, 0.6, 0.6 })
@@ -285,7 +286,15 @@ function Pred.BuildLines(est)
     if est.ev then
         add(string.format(L["EV_ROW_DE"], cutPct), Money(netMaterials), { 1, 0.6, 0.2 })
     else
-        add(L["EV_NO_PRICE"], nil, { 1, 0.5, 0.1 })
+        local message = L["EV_NO_PRICE"]
+        local prices = ns.Prices
+        if prices and prices.GetSelectedProvider then
+            local label, available = prices.GetSelectedProvider()
+            if label then
+                message = L[available and "EV_NO_PRICE_FROM_SOURCE" or "PRICE_SOURCE_UNAVAILABLE"]:format(label)
+            end
+        end
+        add(message, nil, { 1, 0.5, 0.1 })
     end
 
     for i = 1, math.min(MAX_MATERIAL_LINES, #est.mats) do

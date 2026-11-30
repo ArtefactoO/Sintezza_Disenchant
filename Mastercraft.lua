@@ -21,6 +21,82 @@ local function IsLoaded()
     return active == true
 end
 
+Mastercraft.IsLoaded = IsLoaded
+
+local realmRules = {
+    [""] = "normal", normal = "normal", pve = "normal", pvp = "pvp",
+    rp = "roleplay", roleplay = "roleplay", ["rp pvp"] = "roleplay-pvp",
+    ["roleplay pvp"] = "roleplay-pvp", rppvp = "roleplay-pvp",
+    ["rp-pvp"] = "roleplay-pvp", hc = "hardcore", hardcore = "hardcore",
+}
+local regions = { eu = "eu", us = "us", na = "us", kr = "kr", tw = "tw", cn = "cn" }
+local clientRegions = { [1] = "us", [2] = "kr", [3] = "eu", [4] = "tw", [5] = "cn" }
+
+local function PriceBook(data)
+    local prices = Public(data.prices, "table")
+    local faction = UnitFactionGroup and Public(UnitFactionGroup("player"), "string")
+    if not prices or not faction or faction == "" then return end
+
+    local realm = GetRealmName and Public(GetRealmName(), "string")
+    local clientRegion
+    if not realm or realm == "" then
+        local guid = UnitGUID and Public(UnitGUID("player"), "string")
+        local serverID = guid and guid:match("^Player%-(%d+)%-")
+        local region = GetCurrentRegion and Public(GetCurrentRegion(), "number")
+        clientRegion = region and clientRegions[region]
+        local names = Public(data.serverBySid, "table")
+        realm = names and serverID and region and Public(names[region .. ":" .. serverID], "string")
+        if not realm or realm == "" then
+            local chars = Public(data.chars, "table")
+            local character = chars and guid and Public(chars[guid], "table")
+            realm = character and Public(character.realm, "string")
+        end
+        if not realm or realm == "" then return end
+    end
+
+    local region, rules = realm:lower():match("(%a%a)%d*%s+realm%s+%d+%s*(.-)%s*$")
+    local shortRegion = regions[region]
+    if clientRegion and shortRegion and clientRegion ~= shortRegion then return end
+    local ruleset = rules and realmRules[rules:gsub("%s+", " ")]
+    if shortRegion and ruleset then
+        local book = Public(prices[shortRegion .. "-" .. ruleset .. "-" .. faction], "table")
+        if book then return book end
+    end
+    return Public(prices[realm .. "-" .. faction], "table")
+end
+
+-- Mastercraft 2.3.0 stores gross unit buyouts in its account-wide scan book.
+function Mastercraft.GetCopper(itemLink)
+    local data = Public(MastercraftDB, "table")
+    if not data or Public(data.pricesUnitFixed, "boolean") ~= true then return end
+    local itemID = tonumber(itemLink:match("item:(%d+)"))
+    if not itemID then return end
+    local book = PriceBook(data)
+    local items = book and Public(book.items, "table")
+    local entry = items and Public(items[itemID], "table")
+    if not entry or Public(entry.gone, "boolean") == true then return end
+
+    local versions = Public(book.versions, "table")
+    local variants = versions and Public(versions[itemID], "table")
+    local name = itemLink:match("|h%[(.-)%]|h")
+    if variants and #variants > 0 and name then
+        local best, unnamed
+        for _, variant in ipairs(variants) do
+            if Public(variant, "table") then
+                local variantName = Public(variant.name, "string")
+                local price = Public(variant.p, "number")
+                if variantName == name and price and price > 0 and price < math.huge then
+                    best = not best and price or math.min(best, price)
+                elseif not variantName then
+                    unnamed = true
+                end
+            end
+        end
+        if best or not unnamed then return best end
+    end
+    return Public(entry.p, "number")
+end
+
 local function ReadLine(tooltipName, column, index)
     local region = _G[tooltipName .. "Text" .. column .. index]
     local value = region and region:IsShown() and Public(region:GetText(), "string")

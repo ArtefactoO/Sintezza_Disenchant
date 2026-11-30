@@ -209,6 +209,7 @@ local function EnsureDB()
     if db.priceThresholdGold ~= nil and type(db.priceThresholdGold) ~= "number" then
         db.priceThresholdGold = nil
     end
+    db.priceSource = ns.Prices.SetSource(db.priceSource)
     -- Active processing mode (1.6.0). An unknown or not-yet-existing key (e.g. a
     -- stored "milling" before that mode ships) resolves to disenchant at load,
     -- so this can never break startup.
@@ -377,7 +378,7 @@ local function ComputeItemKey(bag, slot, itemLink)
         local loc = ItemLocation:CreateFromBagAndSlot(bag, slot)
         if loc and C_Item.DoesItemExist and C_Item.DoesItemExist(loc) then
             local guid = C_Item.GetItemGUID(loc)
-            if guid then
+            if not IsSecretValue(guid) and guid then
                 return guid
             end
         end
@@ -980,13 +981,16 @@ local function UpdateStatusText()
     end
 end
 
-local function PreviewForItem(item)
+local function PreviewForItem(item, previews)
     if not item or item.disenchantBlocked or not ns.Prediction or not db or db.showExpected == false
         or not activeMode or activeMode.key ~= "disenchant" then return "" end
+    if previews and previews[item] ~= nil then return previews[item] end
     local ok, text = pcall(function()
         return ns.Prediction.BuildPreview(ns.Prediction.Estimate(item))
     end)
-    return ok and text or ""
+    text = ok and text or ""
+    if previews then previews[item] = text end
+    return text
 end
 
 local function ClearListRow(row)
@@ -1008,10 +1012,10 @@ local function ClearListRow(row)
     row:Hide()
 end
 
-local function SetListRowItem(row, item)
+local function SetListRowItem(row, item, previews)
     if row.item ~= item and (GameTooltip:IsOwned(row) or GameTooltip:IsOwned(row.exclude)) then GameTooltip:Hide() end
     row.item = item
-    if row.preview then row.preview:SetText(PreviewForItem(item)) end
+    if row.preview then row.preview:SetText(PreviewForItem(item, previews)) end
     local blocked = item.disenchantBlocked == true or item.excluded == true
     local isSelected = not blocked and selected[item.key] ~= nil
     if blocked then
@@ -1104,20 +1108,72 @@ local function ToggleRowSelection(item)
     end
 end
 
+local function QueueDraggedItem()
+    if activeMode.key ~= "disenchant" or not (GetCursorInfo and ClearCursor and C_Cursor and C_Cursor.GetCursorItem) then
+        return
+    end
+    local cursorType = GetCursorInfo()
+    if IsSecretValue(cursorType) or cursorType ~= "item" then return end
+    if InCombatLockdown() then
+        Print(L["NOT_IN_COMBAT"])
+        return
+    end
+
+    local location = C_Cursor.GetCursorItem()
+    local bag, slot
+    if not IsSecretValue(location) and location and location:IsBagAndSlot() then
+        bag, slot = location:GetBagAndSlot()
+    end
+    if IsSecretValue(bag) or IsSecretValue(slot) or type(bag) ~= "number" or type(slot) ~= "number"
+        or not tContains(BAGS_TO_SCAN, bag) then
+        Print(L["DROP_BAG_ITEM_ONLY"])
+        return
+    end
+    local link = GetBagItemLinkSafe(bag, slot)
+    if not link then
+        Print(L["DROP_NOT_ELIGIBLE"])
+        return
+    end
+    local key = ComputeItemKey(bag, slot, link)
+
+    -- The cursor locks its source slot. Return the item before scanning for it.
+    ClearCursor()
+    ScanBags()
+    local message = "DROP_NOT_ELIGIBLE"
+    for _, item in ipairs(items) do
+        if item.bag == bag and item.slot == slot and item.key == key and item.link == link then
+            if item.excluded then
+                message = "EXCLUDED_ITEM"
+            elseif item.disenchantBlocked then
+                message = "CANNOT_DISENCHANT_ITEM"
+            else
+                SetItemSelected(item, true)
+                return
+            end
+            break
+        end
+    end
+    Print(L[message])
+    RefreshUI()
+end
+
 local function CreateListRow(parent)
     local row = CreateFrame("Button", nil, parent)
     row:SetHeight(ROW_HEIGHT)
+    row:SetScript("OnReceiveDrag", QueueDraggedItem)
     row.band = ns.SettingsTheme:RowBand(row)
     local highlight = ns.SettingsTheme:MenuHighlight(row)
     row.highlight = highlight
 
     local checkbox = ns.Style.CheckButton(row, 22)
     checkbox:SetPoint("LEFT", 0, 0)
+    checkbox:SetScript("OnReceiveDrag", QueueDraggedItem)
     row.checkbox = checkbox
 
     local exclude = ns.Style.Button(row)
     exclude:SetSize(22, 22)
     exclude:SetPoint("LEFT", checkbox, "RIGHT", 5, 0)
+    exclude:SetScript("OnReceiveDrag", QueueDraggedItem)
     exclude:SetScript("OnClick", function()
         local item = row.item
         if not item then return end
@@ -1247,6 +1303,7 @@ local function CreateQueueRow(parent)
     local row = CreateFrame("Frame", nil, parent)
     row:SetHeight(24)
     row:EnableMouseMotion(true)
+    row:SetScript("OnReceiveDrag", QueueDraggedItem)
 
     function row:ShowItemTooltip()
         local item = self.item
@@ -1267,14 +1324,15 @@ local function CreateQueueRow(parent)
     row:SetScript("OnHide", HideItemTooltip)
 
     local iconBorder = CreateIconBorder(row, 20)
-    iconBorder:SetPoint("LEFT", 0, 0)
+    iconBorder:SetPoint("TOPLEFT", 0, -2)
     row.iconBorder = iconBorder
 
     row.icon = iconBorder.itemIcon
 
     local label = ns.InterfaceFonts:CreateText(row, "OVERLAY", "GameFontNormalSmall", db)
     label:SetPoint("LEFT", iconBorder, "RIGHT", 6, 0)
-    label:SetPoint("RIGHT", row, "RIGHT", -64, 0)
+    label:SetPoint("RIGHT", row, "TOPRIGHT", -64, -12)
+    label:SetHeight(18)
     label:SetJustifyH("LEFT")
     label:SetWordWrap(false)
     row.label = label
@@ -1282,11 +1340,21 @@ local function CreateQueueRow(parent)
     local removeButton = ns.Style.Button(row)
     row.removeButton = removeButton
     removeButton:SetSize(56, 20)
-    removeButton:SetPoint("RIGHT", row, "RIGHT", -2, 0)
+    removeButton:SetPoint("TOPRIGHT", row, "TOPRIGHT", -2, -2)
     removeButton:SetText(L["DELETE"])
+    removeButton:SetScript("OnReceiveDrag", QueueDraggedItem)
     removeButton:SetScript("OnClick", function()
         SetItemSelected(row.item, false)
     end)
+
+    local preview = ns.InterfaceFonts:CreateText(row, "OVERLAY", "GameFontNormalSmall", db)
+    preview:SetPoint("TOPLEFT", 0, -24)
+    preview:SetPoint("TOPRIGHT", -2, -24)
+    preview:SetHeight(20)
+    preview:SetJustifyH("LEFT")
+    preview:SetWordWrap(false)
+    preview:SetTextColor(0.75, 0.8, 0.9)
+    row.preview = preview
 
     row:Hide()
     return row
@@ -1299,6 +1367,8 @@ local function CreateRowsViewport(parent)
     -- Like Vendor's item pages, rows live directly in a fixed-size viewport.
     local view = CreateFrame("Frame", nil, parent)
     view:SetClipsChildren(true)
+    view:EnableMouse(true)
+    view:SetScript("OnReceiveDrag", QueueDraggedItem)
     view.offset, view.range = 0, 0
     local bar = CreateFrame("Slider", nil, parent)
     bar:SetOrientation("VERTICAL")
@@ -1357,7 +1427,7 @@ local function PositionVisibleRow(row, view, slot, width, height, spacing)
     if row.layoutHeight ~= height then
         row:SetHeight(height)
         row.layoutHeight = height
-        if row.preview then
+        if row.checkbox then
             row.titleOffset = height > ROW_HEIGHT and 8 or 0
             row.checkbox:ClearAllPoints()
             row.checkbox:SetPoint("TOPLEFT", row, "TOPLEFT", 0, -(height - 22) / 2)
@@ -1365,9 +1435,6 @@ local function PositionVisibleRow(row, view, slot, width, height, spacing)
             row.bindText:SetPoint("TOPRIGHT", row, "TOPRIGHT", -8, -height / 2 + row.titleOffset + 9)
             row.label:SetPoint("LEFT", row.iconBorder, "RIGHT", 8, row.titleOffset)
             row.preview:SetPoint("TOPRIGHT", row, "TOPRIGHT", -8, -height / 2 + row.titleOffset - 11)
-        else
-            row.iconBorder:ClearAllPoints()
-            row.iconBorder:SetPoint("TOPLEFT", row, "TOPLEFT", 0, -(height - 20) / 2)
         end
     end
     if row.layoutWidth ~= width then
@@ -1376,7 +1443,7 @@ local function PositionVisibleRow(row, view, slot, width, height, spacing)
     end
 end
 
-local function UpdateListRows()
+local function UpdateListRows(previews)
     if not listScrollFrame or not listScrollFrame:IsVisible() then return end
     local height = activeMode.key == "disenchant" and db.showExpected ~= false and 54 or ROW_HEIGHT
     local offset, visible, width = listScrollFrame:VisibleRange(#items, height, ROW_SPACING)
@@ -1404,7 +1471,7 @@ local function UpdateListRows()
         PositionVisibleRow(row, listScrollFrame, slot, width, height, ROW_SPACING)
         if row.item ~= item or row.dataRevision ~= rowsRevision then
             row.band:SetShown(index % 2 == 1)
-            SetListRowItem(row, item)
+            SetListRowItem(row, item, previews)
             row.dataRevision = rowsRevision
         end
     end
@@ -1413,9 +1480,11 @@ local function UpdateListRows()
     end
 end
 
-local function UpdateQueueRows()
+local function UpdateQueueRows(previews)
     if not queueScrollFrame or not queueScrollFrame:IsVisible() then return end
-    local offset, visible, width = queueScrollFrame:VisibleRange(#queue, 24, 2)
+    local showPreview = activeMode.key == "disenchant" and db.showExpected ~= false
+    local height = showPreview and 46 or 24
+    local offset, visible, width = queueScrollFrame:VisibleRange(#queue, height, 2)
     if not offset then return end
     for slot = 1, visible do
         local index = offset + slot
@@ -1425,13 +1494,15 @@ local function UpdateQueueRows()
             row = CreateQueueRow(queueScrollFrame)
             queueRows[slot] = row
         end
-        PositionVisibleRow(row, queueScrollFrame, slot, width, 24, 2)
+        PositionVisibleRow(row, queueScrollFrame, slot, width, height, 2)
         if row.item ~= item or row.dataRevision ~= rowsRevision or row.queueIndex ~= index then
             row.item, row.queueIndex, row.dataRevision = item, index, rowsRevision
             row.icon:SetTexture(item.texture or 134400)
             ns.SettingsTheme:PaintItemBorder(row.iconBorder.edge, item.quality)
             row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
             row.label:SetText(index .. ". " .. ns.ItemNameWithQuality(item))
+            row.preview:SetText(PreviewForItem(item, previews))
+            row.preview:SetShown(showPreview)
             if index == 1 then row.label:SetTextColor(1, 0.82, 0)
             else row.label:SetTextColor(0.9, 0.9, 0.9) end
             row:Show()
@@ -1439,9 +1510,11 @@ local function UpdateQueueRows()
         end
     end
     for slot = visible + 1, #queueRows do
-        if queueRows[slot].item then
-            queueRows[slot].item = nil
-            queueRows[slot]:Hide()
+        local row = queueRows[slot]
+        if row.item then
+            row.item = nil
+            row.preview:SetText("")
+            row:Hide()
         end
     end
 end
@@ -1458,8 +1531,9 @@ RequestRowsRefresh = function(refreshData)
             needsRefreshAfterCombat = true
             return
         end
-        UpdateListRows()
-        UpdateQueueRows()
+        local previews = {}
+        UpdateListRows(previews)
+        UpdateQueueRows(previews)
     end)
 end
 
@@ -2706,6 +2780,8 @@ local function CreateMainFrame()
 
     listPanel = CreateFrame("Frame", nil, mainContent, "BackdropTemplate")
     ns.Style.Panel(listPanel)
+    listPanel:EnableMouse(true)
+    listPanel:SetScript("OnReceiveDrag", QueueDraggedItem)
 
     local controlsFrame = CreateFrame("Frame", nil, listPanel)
     controlsFrame:SetPoint("BOTTOMLEFT", 8, 8)
@@ -2756,12 +2832,13 @@ local function CreateMainFrame()
             for _, item in ipairs(items) do
                 if not IsAutoQueueProtected(item) then candidates[#candidates + 1] = item end
             end
-            local advice = #candidates > 0 and ns.Mastercraft and ns.Mastercraft.ReadAdvice(candidates, button)
+            local useAdvice = db.priceSource == nil or db.priceSource == "auto"
+            local advice = useAdvice and #candidates > 0 and ns.Mastercraft and ns.Mastercraft.ReadAdvice(candidates, button)
             local fallback, count = false, 0
             wipe(selected)
             for _, item in ipairs(candidates) do
                 local pick, usedFallback = ns.Prediction.IsDisenchantPick(item, advice and advice[item.key])
-                fallback = fallback or usedFallback
+                fallback = fallback or (useAdvice and usedFallback)
                 if pick then
                     selected[item.key] = "auto"
                     count = count + 1
@@ -2811,6 +2888,8 @@ local function CreateMainFrame()
 
     queuePanel = CreateFrame("Frame", nil, mainContent, "BackdropTemplate")
     ns.Style.Panel(queuePanel)
+    queuePanel:EnableMouse(true)
+    queuePanel:SetScript("OnReceiveDrag", QueueDraggedItem)
     queuePanel:Hide()
 
     local queueTitle = ns.InterfaceFonts:CreateText(queuePanel, "OVERLAY", "GameFontHighlight", db)
@@ -3066,6 +3145,7 @@ local function CreateCompactFrame()
     ns.Style.Window(compactFrame)
     compactFrame:SetMovable(true)
     compactFrame:EnableMouse(true)
+    compactFrame:SetScript("OnReceiveDrag", QueueDraggedItem)
     compactFrame:RegisterForDrag("LeftButton")
     compactFrame:SetClampedToScreen(true)
     compactFrame:SetScript("OnDragStart", function(self)
@@ -3097,6 +3177,7 @@ local function CreateCompactFrame()
     compactIcon = iconBorder.itemIcon
 
     iconBorder:EnableMouse(true)
+    iconBorder:SetScript("OnReceiveDrag", QueueDraggedItem)
     iconBorder:SetScript("OnEnter", function(self)
         local item = compactFrame and compactFrame.currentItem
         if not item then
@@ -3530,6 +3611,24 @@ local function CreateSettingsFrame()
         Register(row)
     end
     Add(Text(body, L["MODE_NO_PROTECTION_SETTINGS"], 42, T.muted), function() return not IsProtectionMode() end)
+    local sourceRow = W:ChoiceRow(body, L["PRICE_SOURCE"], function()
+        local choices = { auto = L["PRICE_SOURCE_AUTO"] }
+        for _, provider in ipairs(ns.Prices.GetProviderStatus()) do
+            if provider.available then
+                choices[provider.key] = provider.label
+            elseif db.priceSource == provider.key then
+                choices[provider.key] = L["PRICE_SOURCE_UNAVAILABLE"]:format(provider.label)
+            end
+        end
+        return choices
+    end, function() return db.priceSource end, function(value)
+        if InCombatLockdown() then Print(L["NOT_IN_COMBAT"]); return end
+        db.priceSource = ns.Prices.SetSource(value)
+        RefreshList()
+        settingsFrame:RefreshProtection()
+    end, { auto = 1, auctionator = 2, mastercraft = 3, tsm = 4 })
+    if W.Help then W:Help(sourceRow, L["PRICE_SOURCE_HELP"]) end
+    Register(sourceRow, IsProtectionMode)
     ToggleField(L["GUARD_SET"], "protectSets", IsProtectionMode)
     GuardChoice(L["ILVL_PROTECT"], L["GUARD_LEVEL_FROM"], "ilvlCapEnabled", L["GUARD_LEVEL_HELP"])
     NumberRow(L["GUARD_LEVEL_VALUE"], "ilvlCap", 1, 2000, false, LevelEnabled)
@@ -3763,7 +3862,7 @@ local function RunSelfCheck(forceWindow)
     elseif GetAddOnMetadata then
         meta = GetAddOnMetadata(ADDON_NAME, "Version")
     end
-    local header = L["CHECK_HEADER"]:format(meta or "1.4.0")
+    local header = L["CHECK_HEADER"]:format(meta or "1.5.0")
     lines[#lines + 1] = header
     Print(header)
 
@@ -3815,7 +3914,7 @@ local function RunSelfCheck(forceWindow)
     if ns.Prices and ns.Prices.GetProviderStatus then
         local available = {}
         for _, p in ipairs(ns.Prices.GetProviderStatus()) do
-            if p.available then
+            if p.available and (not db or db.priceSource == "auto" or db.priceSource == p.key) then
                 available[#available + 1] = p.label
             end
         end

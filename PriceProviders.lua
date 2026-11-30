@@ -1,14 +1,5 @@
 -- ---------------------------------------------------------------------------
--- Price provider layer (v1.5.0 value guard)
---
--- Design (see BACKLOG "Preisprovider + Compact Mode"): the warning logic and
--- the UI never talk to TSM or Auctionator directly. They only ever see a
--- normalized result - a copper value plus a source label - from this module.
--- Why: price addons come and go, their APIs throw errors on bad input, and
--- users may have neither installed. All of that risk is contained HERE, so a
--- broken or missing price addon can never break Sintezza Disenchant itself.
--- If no provider yields a usable value, callers get nil and the addon behaves
--- exactly as it does today.
+-- Market quotes in copper for item protection, prediction, and statistics.
 -- ---------------------------------------------------------------------------
 
 local ADDON_NAME, ns = ...
@@ -100,7 +91,34 @@ local providers = {
             return nil
         end,
     },
+    {
+        key = "mastercraft",
+        label = "Mastercraft",
+        IsAvailable = function() return ns.Mastercraft and ns.Mastercraft.IsLoaded() end,
+        GetCopper = function(itemLink) return ns.Mastercraft.GetCopper(itemLink) end,
+    },
 }
+
+local selectedSource = "auto"
+function Prices.SetSource(key)
+    local source = "auto"
+    for _, provider in ipairs(providers) do
+        if provider.key == key then source = key; break end
+    end
+    if source ~= selectedSource then
+        selectedSource = source
+        Prices.ClearCache()
+    end
+    return selectedSource
+end
+
+function Prices.GetSelectedProvider()
+    for _, provider in ipairs(providers) do
+        if provider.key == selectedSource then
+            return provider.label, provider.IsAvailable()
+        end
+    end
+end
 
 -- ---------------------------------------------------------------------------
 -- Public interface
@@ -109,9 +127,9 @@ local providers = {
 -- Main entry point: Prices.GetValue(itemLink)
 --   -> copper, sourceKey, sourceLabel   (first provider with a usable value)
 --   -> nil                              (no provider available / no data)
--- Providers are asked in table order, so the priority lives in ONE place.
+-- Automatic mode tries providers in table order.
 function Prices.GetValue(itemLink)
-    if type(itemLink) ~= "string" then
+    if (issecretvalue and issecretvalue(itemLink)) or type(itemLink) ~= "string" then
         return nil
     end
 
@@ -122,9 +140,9 @@ function Prices.GetValue(itemLink)
     end
 
     for _, provider in ipairs(providers) do
-        if provider.IsAvailable() then
+        if (selectedSource == "auto" or selectedSource == provider.key) and provider.IsAvailable() then
             local copper = provider.GetCopper(itemLink)
-            if copper then
+            if IsCopperPrice(copper) then
                 CacheResult(itemLink, {
                     copper = copper,
                     sourceKey = provider.key,
@@ -146,7 +164,7 @@ end
 -- this to decide whether price settings/warnings should be shown at all.
 function Prices.HasAnySource()
     for _, provider in ipairs(providers) do
-        if provider.IsAvailable() then
+        if (selectedSource == "auto" or selectedSource == provider.key) and provider.IsAvailable() then
             return true
         end
     end
