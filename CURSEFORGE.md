@@ -12,9 +12,11 @@
 
 ## Summary
 
-Disenchanting queue, material previews, value comparisons, and result tracking for WoW Forever.
+Build a disenchant queue, preview materials and their value, and protect saved equipment sets during bulk selection.
 
 ## Description
+
+**UI available in English and Russian · Интерфейс на русском и английском**
 
 Queue gear for disenchanting, preview the materials, and track what you recover in WoW Forever. Open `/sde`, click the minimap button, or use the Enchanting profession window.
 
@@ -22,7 +24,7 @@ Queue gear for disenchanting, preview the materials, and track what you recover 
 
 ![Selected gear with material chances and quantities, plus the queue and next item](https://raw.githubusercontent.com/ArtefactoO/Sintezza_Disenchant/main/Docs/CurseForge/01-disenchant-queue.png)
 
-See what each piece can produce before selecting it. Material previews show the possible results, their chances, and quantity ranges. Process the queue in order, one item per button press.
+Drag gear straight from your bags onto the item list, queue, or compact bar to add it. See what each piece can produce before selecting it. Material previews show the possible results, their chances, and quantity ranges. Process the queue in order, one item per button press.
 
 **Mark best picks** compares estimated material value with vendor and net auction proceeds when prices are available.
 
